@@ -10,6 +10,7 @@
     <packaging>pom</packaging>
     <modules>
         <module>miniagent-core</module>
+        <module>miniagent-test</module>
     </modules>
 
     <properties>
