@@ -16,4 +16,11 @@ public interface Tool<T> {
      * @throws Exception 业务执行失败；中断异常由调用方处理
      */
     T execute(Map<String, Object> input, ToolContext context) throws Exception;
+
+    /** 工具主动返回的失败；消息必须可以公开给模型。 */
+    final class ExecutionFailure extends Exception {
+        public ExecutionFailure(String message) {
+            super(message);
+        }
+    }
 }

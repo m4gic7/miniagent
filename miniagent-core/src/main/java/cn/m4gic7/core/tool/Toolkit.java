@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 
-/** 按名称注册并同步执行本地工具。应在开始处理模型请求前完成注册。 */
+/** 按名称注册并同步执行工具。应在开始处理模型请求前完成注册。 */
 public final class Toolkit {
     /** 将工具返回的业务对象转换成可放入工具结果消息的 JSON 文本。 */
     private static final ObjectWriter JSON = new ObjectMapper().writer();
@@ -25,6 +25,18 @@ public final class Toolkit {
         if (tools.putIfAbsent(name, tool) != null) {
             throw new IllegalArgumentException("重复注册工具：" + name);
         }
+    }
+
+    /** 整批注册工具；名称与已有工具或同批工具冲突时，不修改工具集。 */
+    public void registerAll(List<? extends Tool<?>> batch) {
+        Map<String, Tool<?>> pending = new LinkedHashMap<>();
+        for (Tool<?> tool : batch) {
+            String name = tool.schema().getName();
+            if (tools.containsKey(name) || pending.putIfAbsent(name, tool) != null) {
+                throw new IllegalArgumentException("重复注册工具：" + name);
+            }
+        }
+        tools.putAll(pending);
     }
 
     /** 注册已有工具或扫描对象上的 @Tool 方法。整批校验通过后才写入，避免部分注册。 */
@@ -74,6 +86,8 @@ public final class Toolkit {
             result = tool.execute(call.getInput(), context);
         } catch (InterruptedException | CancellationException e) {
             throw e;
+        } catch (Tool.ExecutionFailure e) {
+            return call.failure(e.getMessage());
         } catch (Exception e) {
             // 不向模型暴露业务异常中的内部地址、用户信息或堆栈。
             return call.failure("工具执行失败");
