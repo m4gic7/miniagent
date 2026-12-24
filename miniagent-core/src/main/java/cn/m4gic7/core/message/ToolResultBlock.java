@@ -1,11 +1,15 @@
 package cn.m4gic7.core.message;
 
 import java.util.Objects;
+import lombok.Data;
+import lombok.ToString;
 
 /** 工具执行结果，建议通过 ToolUseBlock.success 或 failure 创建，避免手动匹配调用。 */
+@Data
 public final class ToolResultBlock implements ContentBlock {
     private final String callId;
     private final String name;
+    @ToString.Exclude
     private final String output;
     private final boolean isError;
 
@@ -18,38 +22,5 @@ public final class ToolResultBlock implements ContentBlock {
         this.name = name;
         this.output = output;
         this.isError = isError;
-    }
-
-    public String getCallId() {
-        return callId;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public String getOutput() {
-        return output;
-    }
-
-    public boolean isError() {
-        return isError;
-    }
-
-    @Override
-    public boolean equals(Object obj) {
-        if (!(obj instanceof ToolResultBlock)) {
-            return false;
-        }
-        ToolResultBlock other = (ToolResultBlock) obj;
-        return callId.equals(other.callId)
-                && name.equals(other.name)
-                && output.equals(other.output)
-                && isError == other.isError;
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(callId, name, output, isError);
     }
 }

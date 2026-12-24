@@ -1,8 +1,9 @@
 package cn.m4gic7.core.model;
 
-import java.util.Objects;
+import lombok.Data;
 
 /** 单次请求的生成参数。null 表示不覆盖模型默认值，适配器应省略对应字段。 */
+@Data
 public final class GenerateOptions {
     /** 不指定任何生成参数，适配器应省略所有未设置的字段。 */
     public static final GenerateOptions DEFAULT = new GenerateOptions(null, null, null);
@@ -29,32 +30,5 @@ public final class GenerateOptions {
         this.temperature = temperature;
         this.maxTokens = maxTokens;
         this.topP = topP;
-    }
-
-    public Double getTemperature() {
-        return temperature;
-    }
-
-    public Integer getMaxTokens() {
-        return maxTokens;
-    }
-
-    public Double getTopP() {
-        return topP;
-    }
-
-    @Override
-    public boolean equals(Object obj) {
-        if (!(obj instanceof GenerateOptions other)) {
-            return false;
-        }
-        return Objects.equals(temperature, other.temperature)
-                && Objects.equals(maxTokens, other.maxTokens)
-                && Objects.equals(topP, other.topP);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(temperature, maxTokens, topP);
     }
 }

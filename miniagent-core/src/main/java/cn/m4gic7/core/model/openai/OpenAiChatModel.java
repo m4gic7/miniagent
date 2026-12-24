@@ -20,6 +20,8 @@ public final class OpenAiChatModel implements ChatModel {
     private final String apiKey;
     /** 服务商提供的模型标识。 */
     private final String model;
+    /** 仅用于本地上下文预算，不作为请求参数发送。 */
+    private final int contextWindowSize;
     /** 单次 HTTP 请求的超时时间，不是整个 Agent 任务的时限。 */
     private final Duration timeout;
     /** 复用连接，不跟随重定向，防止认证信息被转发。 */
@@ -39,6 +41,7 @@ public final class OpenAiChatModel implements ChatModel {
         }
         apiKey = builder.apiKey;
         model = builder.model;
+        contextWindowSize = builder.contextWindowSize;
         timeout = builder.timeout;
         client = HttpClient.newBuilder().connectTimeout(timeout).build();
     }
@@ -53,6 +56,11 @@ public final class OpenAiChatModel implements ChatModel {
         }
         String url = baseUrl.replaceFirst("/+$", "");
         return URI.create(url.endsWith("/chat/completions") ? url : url + "/chat/completions");
+    }
+
+    @Override
+    public int getContextWindowSize() {
+        return contextWindowSize;
     }
 
     @Override
@@ -93,6 +101,7 @@ public final class OpenAiChatModel implements ChatModel {
         private String apiKey;
         /** 必填，例如 deepseek-flash。 */
         private String model;
+        private int contextWindowSize;
         /** 默认每次推理最多等待两分钟。 */
         private Duration timeout = Duration.ofMinutes(2);
 
@@ -110,6 +119,13 @@ public final class OpenAiChatModel implements ChatModel {
 
         public Builder model(String model) {
             this.model = model;
+            return this;
+        }
+
+        /** 配置服务商实际提供的窗口大小，不按模型名称猜测。 */
+        public Builder contextWindowSize(int tokens) {
+            if (tokens <= 0) throw new IllegalArgumentException("模型窗口必须为正数");
+            this.contextWindowSize = tokens;
             return this;
         }
 

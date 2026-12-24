@@ -11,6 +11,7 @@
     <modules>
         <module>miniagent-core</module>
         <module>miniagent-test</module>
+        <module>miniagent-harness</module>
     </modules>
 
     <properties>
@@ -19,4 +20,13 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
+    <dependencies>
+        <!-- 仅在编译时生成数据类方法，不引入运行时依赖。 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <version>1.18.42</version>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
 </project>

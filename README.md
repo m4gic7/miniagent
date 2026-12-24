@@ -26,7 +26,30 @@ ReActAgent agent = ReActAgent.builder()
         .build();
 ```
 
-Core 在初始化时读取目录快照，只把名称和描述加入系统提示。模型调用 `load_skill` 并传入技能名称后，才会收到对应正文；正文作为普通工具结果保留在成功轮次的会话历史中。启动时只扫描根目录的直接子目录，文件变更后需要重新加载目录并接入 Agent。请只配置可信目录；此功能不执行脚本，也不读取技能目录中的其他附件。
+Core 在初始化时读取目录快照，只把名称和描述加入系统提示。模型调用 `load_skill` 并传入技能名称后，才会收到对应正文；正文作为普通工具结果保留在成功轮次的会话历史中。启动时只扫描根目录的直接子目录，文件变更后需要重新加载目录并接入 Agent。请只配置可信目录；可通过 `read_skill_resource` 按需读取技能 `references/` 下的 UTF-8 资料，不支持执行脚本或读取其他附件。
+
+## 在 Core 中配置多级上下文压缩
+
+`cn.m4gic7.core.compress` 提供 `CompressionPipeline`，内置算法在其 `strategy` 子包下。`ReActAgent` 和 `HarnessAgent` 默认启用压缩，达到窗口的 85% 或超过输入上限时，先清理旧工具输出，再按需裁剪完整历史轮次，目标为窗口的 50%。默认不调用摘要模型，也不改写存储的历史。
+
+默认管道使用 `ChatModel.getContextWindowSize()`，返回 0 时按 128,000 Token 估算。这个兜底值不是服务商保证的上限。使用 OpenAI 兼容接口时，可在 `OpenAiChatModel.builder()` 上通过 `.contextWindowSize(32_768)` 指定实际窗口。两种 Agent 均可用 `.disableCompression()` 关闭本地压缩和预算检查，或用 `.compression(...)` 替换整条管道（包括窗口大小），最后一次设置生效。例如：
+
+```java
+CompressionPipeline compression = CompressionPipeline.builder()
+        .contextWindow(128_000)
+        .reservedTokens(8_000)
+        .triggerRatio(0.85)
+        .targetRatio(0.50)
+        .add(new ToolResultPruneCompressor())
+        .addIf(ctx -> ctx.excessTokens() > 10_000, new SummaryCompressor(summaryModel))
+        .add(new SlidingWindowCompressor())
+        .build();
+ReActAgent agent = ReActAgent.builder().model(model).compression(compression).build();
+```
+
+每次主模型请求都独立计数，达到窗口的 85% 或超过输入上限时按注册顺序执行。只接受变小的候选，达到 50% 即停止。输入上限为窗口减去 `reservedTokens` 与生成参数 `maxTokens` 的较大值。未达目标但未超上限仍可发送；仍超限则报错。默认按消息和工具定义分项估算：文本每 3 个 UTF-8 字节约 1 Token，消息和工具调用、结果各加 12，工具定义各加 16。滑窗试算复用固定开销，发送前复核完整请求。自定义算法可用 `ctx.countTokens(candidate)` 试算；如需替换计数方式，可用 `.tokenCounter(request -> ...)` 替换为实际模型的计数器。
+
+自定义 `ContextCompressor` 只返回替换 `ctx.history()` 的旧消息列表，无需重复添加系统提示和当前用户轮次。压缩不改写会话历史。摘要会把旧消息（可能含工具输出）单独发送给指定模型，不提供工具；请使用可信且窗口足够的模型。每次推理可能重复生成摘要。无效摘要跳过，模型调用异常直接传播。
 
 ## 接入 MCP 工具
 
@@ -44,3 +67,19 @@ try (var mcp = McpToolClient.connectStdio("java", "-jar", "./docs-mcp-server.jar
 `McpToolClient` 位于 `cn.m4gic7.core.tool.mcp`。注册时拉取工具列表；前缀只影响模型看到的名称，不改变服务端工具名。请在 Agent 使用期间保持连接打开。工具调用只转发模型提供的工具参数，不发送 MiniAgent 的用户或会话标识。
 
 当前支持文本和结构化 JSON 工具结果，不支持把图片或音频传给模型。暂不支持 HTTP、MCP 资源和提示模板。
+
+## 使用 Harness 自动装配
+
+应用可以通过 `cn.m4gic7.harness.HarnessAgent` 一次性配置模型、可信工作区和 MCP Server，不再手工注册工具或挂 Skill 中间件：
+
+```java
+try (var agent = HarnessAgent.builder()
+        .model(model)
+        .workspace(Path.of("workspace"))
+        .mcpStdio("docs_", "java", "-jar", "./docs-mcp-server.jar")
+        .build()) {
+    var reply = agent.callBlocking(Msg.user("查一下项目的发布流程"), context);
+}
+```
+
+构建时扫描 `workspace/skills/*/SKILL.md`；没有 `skills` 目录也可以启动。模型先看到技能名称和描述，按需调用 `load_skill` 获得正文，再用 `read_skill_resource` 读取技能 `references/` 下的 UTF-8 资料。不会执行技能脚本。MCP 命令由应用配置，相对命令参数按应用进程的工作目录解析，不会切换到 Skill 工作区。等待调用结束后再关闭 Agent，Harness 会清理 MCP 连接。

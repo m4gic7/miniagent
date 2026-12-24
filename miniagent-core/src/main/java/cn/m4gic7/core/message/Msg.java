@@ -4,11 +4,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.StringJoiner;
+import lombok.Data;
+import lombok.ToString;
 
 /** 一条对话消息。role 是模型看到的角色，name 用于区分同一角色下的不同发送者。 */
+@Data
 public final class Msg {
     private final MsgRole role;
     private final String name;
+    @ToString.Exclude
     private final List<ContentBlock> content;
 
     public Msg(MsgRole role, String name, List<ContentBlock> content) {
@@ -36,18 +40,6 @@ public final class Msg {
         this.role = role;
         this.name = name;
         this.content = content;
-    }
-
-    public MsgRole getRole() {
-        return role;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public List<ContentBlock> getContent() {
-        return content;
     }
 
     public static Msg system(String text) {
@@ -89,21 +81,5 @@ public final class Msg {
             }
         }
         return text.toString();
-    }
-
-    @Override
-    public boolean equals(Object obj) {
-        if (!(obj instanceof Msg)) {
-            return false;
-        }
-        Msg other = (Msg) obj;
-        return role == other.role
-                && name.equals(other.name)
-                && content.equals(other.content);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(role, name, content);
     }
 }

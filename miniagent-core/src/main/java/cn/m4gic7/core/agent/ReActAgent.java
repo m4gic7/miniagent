@@ -1,5 +1,6 @@
 package cn.m4gic7.core.agent;
 
+import cn.m4gic7.core.compress.CompressionPipeline;
 import cn.m4gic7.core.event.AgentEvent;
 import cn.m4gic7.core.event.AgentEventType;
 import cn.m4gic7.core.message.Msg;
@@ -48,6 +49,8 @@ public final class ReActAgent implements Agent {
     private final int maxIterations;
     /** 按注册顺序执行的中间件链。 */
     private final List<Middleware> middlewares;
+    /** 可选的请求压缩管道，所有会话共享配置，不共享压缩结果。 */
+    private final CompressionPipeline compression;
 
     private ReActAgent(Builder builder) {
         name = builder.name;
@@ -58,6 +61,9 @@ public final class ReActAgent implements Agent {
         options = builder.options;
         maxIterations = builder.maxIterations;
         middlewares = List.copyOf(builder.middlewares);
+        // 每次构建都按当前模型选择默认窗口，避免复用构建器时沿用旧模型预算。
+        compression = builder.compressionDisabled || builder.compression != null
+                ? builder.compression : CompressionPipeline.defaults(model.getContextWindowSize());
     }
 
     public static Builder builder() {
@@ -126,7 +132,7 @@ public final class ReActAgent implements Agent {
             eventConsumer.accept(AgentEvent.modelCallStart(runId, iteration));
             checkCancelled(cancelled);
             long start = System.nanoTime();
-            ChatResponse response = callModel(request, context);
+            ChatResponse response = callModel(request, context, cancelled);
             checkCancelled(cancelled);
             eventConsumer.accept(AgentEvent.modelCallEnd(runId, iteration, elapsedSince(start), response.getUsage()));
             checkCancelled(cancelled);
@@ -195,13 +201,20 @@ public final class ReActAgent implements Agent {
         }
     }
 
-    private ChatResponse callModel(ChatRequest original, RuntimeContext context) throws InterruptedException {
+    private ChatResponse callModel(ChatRequest original, RuntimeContext context, BooleanSupplier cancelled)
+            throws InterruptedException {
         ChatRequest request = original;
         for (Middleware middleware : middlewares) {
             request = Objects.requireNonNull(middleware.beforeModel(request, context), "beforeModel result");
         }
         // 反向包装，让先注册的中间件位于最外层、最先拿到调用。
-        ModelHandler handler = model::chat;
+        ModelHandler handler = current -> {
+            // 在所有中间件完成请求改写后计算预算，包含 Skill 提示和工具定义。
+            checkCancelled(cancelled);
+            ChatRequest prepared = compression == null ? current : compression.compress(current);
+            checkCancelled(cancelled);
+            return model.chat(prepared);
+        };
         for (int i = middlewares.size() - 1; i >= 0; i--) {
             Middleware middleware = middlewares.get(i);
             ModelHandler next = handler;
@@ -244,7 +257,24 @@ public final class ReActAgent implements Agent {
         private int maxIterations = 10;
         private final List<Middleware> middlewares = new ArrayList<>();
 
+        private CompressionPipeline compression;
+        private boolean compressionDisabled;
+
         private Builder() {}
+
+        /** 替换默认压缩管道；在关闭后调用可重新启用压缩。 */
+        public Builder compression(CompressionPipeline compression) {
+            this.compression = Objects.requireNonNull(compression, "compression");
+            compressionDisabled = false;
+            return this;
+        }
+
+        /** 关闭默认或自定义压缩，不再执行本地窗口检查。 */
+        public Builder disableCompression() {
+            compression = null;
+            compressionDisabled = true;
+            return this;
+        }
 
         public Builder name(String name) {
             if (name == null || name.isBlank()) throw new IllegalArgumentException("智能体名称不能为空");
