@@ -1,0 +1,124 @@
+package cn.m4gic7.core.skill;
+
+import cn.m4gic7.core.agent.RuntimeContext;
+import cn.m4gic7.core.message.ContentBlock;
+import cn.m4gic7.core.message.Msg;
+import cn.m4gic7.core.message.MsgRole;
+import cn.m4gic7.core.message.TextBlock;
+import cn.m4gic7.core.middleware.Middleware;
+import cn.m4gic7.core.model.ChatRequest;
+import cn.m4gic7.core.tool.Toolkit;
+import cn.m4gic7.core.tool.annotation.Tool;
+import cn.m4gic7.core.tool.annotation.ToolParam;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/** 本地技能目录的只读快照：每次模型请求只附加目录，正文通过工具按名称获取。 */
+public final class SkillCatalog implements Middleware {
+    private static final String LOAD_SKILL = "load_skill";
+    private static final Pattern DELIMITER = Pattern.compile("(?m)^---[ \\t]*(?:\\R|\\z)");
+    private static final Pattern NAME = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*");
+    private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory())
+            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
+
+    // 描述用于生成技能目录；正文在扫描时已读入内存，但只在模型请求加载时返回。
+    private record Skill(String description, String body) {}
+
+    private final Map<String, Skill> skills;
+
+    private SkillCatalog(Map<String, Skill> skills) {
+        this.skills = Collections.unmodifiableMap(new LinkedHashMap<>(skills));
+    }
+
+    /** 读取根目录下各子目录的 SKILL.md；无技能文件的目录和符号链接不参与发现。 */
+    public static SkillCatalog fromDirectory(Path root) throws IOException {
+        Map<String, Skill> skills = new LinkedHashMap<>();
+        List<Path> directories;
+        try (var entries = Files.list(root)) {
+            directories = entries.filter(path -> Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
+                    .sorted().toList();
+        }
+        // 只扫描一级子目录。排序让提示词中的技能顺序不依赖文件系统的遍历顺序。
+        for (Path directory : directories) {
+            Path file = directory.resolve("SKILL.md");
+            if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) continue;
+            // 只用前两个分隔符切分，保留 Markdown 正文中的水平分隔线。
+            String[] sections = DELIMITER.split(Files.readString(file), 3);
+            if (sections.length != 3 || !sections[0].isEmpty() || sections[2].isBlank()) {
+                throw new IOException("技能必须包含 YAML front matter 和正文：" + file);
+            }
+            JsonNode metadata;
+            try {
+                metadata = YAML.readTree(sections[1]);
+            } catch (IOException e) {
+                throw new IOException("技能元数据无效：" + file, e);
+            }
+            String name = requiredText(metadata, "name", file);
+            String description = requiredText(metadata, "description", file);
+            if (name.length() > 64 || !NAME.matcher(name).matches()) {
+                throw new IOException("技能名称无效：" + file);
+            }
+            // 以 YAML 声明的名称为索引；不让目录顺序决定同名技能的覆盖结果。
+            if (skills.putIfAbsent(name, new Skill(description, sections[2])) != null) {
+                throw new IOException("重复的技能名称 " + name + "：" + file);
+            }
+        }
+        return new SkillCatalog(skills);
+    }
+
+    private static String requiredText(JsonNode metadata, String field, Path file) throws IOException {
+        JsonNode value = metadata == null ? null : metadata.get(field);
+        if (value == null || !value.isTextual() || value.textValue().isBlank()) {
+            throw new IOException("技能元数据必须包含非空的 " + field + "：" + file);
+        }
+        return value.textValue();
+    }
+
+    /** 在构建 Agent 前向其 Toolkit 注册加载工具；空目录不注册工具。 */
+    public void registerTools(Toolkit toolkit) {
+        if (!skills.isEmpty()) toolkit.registerTool(this);
+    }
+
+    /** 按登记名称返回缓存中的正文，不访问磁盘，也不读取附件或执行脚本。 */
+    @Tool(name = LOAD_SKILL, description = "按可用技能目录中的名称加载完整技能指令")
+    public String loadSkill(@ToolParam(name = "name", description = "技能目录中的准确名称") String name) {
+        Skill skill = skills.get(name);
+        if (skill == null) throw new IllegalArgumentException("未知技能");
+        return skill.body();
+    }
+
+    @Override
+    public ChatRequest beforeModel(ChatRequest request, RuntimeContext context) {
+        // 没有可用的加载工具时不展示目录，避免引导模型发出无法处理的调用。
+        if (skills.isEmpty() || request.getTools().stream().noneMatch(tool -> LOAD_SKILL.equals(tool.getName()))) {
+            return request;
+        }
+        StringBuilder catalog = new StringBuilder("可用技能（相关时调用 load_skill 读取指令）：");
+        skills.forEach((name, skill) -> catalog.append("\n- ").append(name).append(": ")
+                .append(skill.description().replaceAll("\\s*\\R\\s*", " ")));
+        // 只修改本次模型请求。目录不写入会话；加载成功的正文仍走普通工具结果。
+        List<Msg> messages = new ArrayList<>(request.getMessages());
+        Msg first = messages.getFirst();
+        if (first.getRole() == MsgRole.SYSTEM) {
+            List<ContentBlock> content = new ArrayList<>(first.getContent());
+            content.add(new TextBlock(catalog.toString()));
+            messages.set(0, new Msg(MsgRole.SYSTEM, first.getName(), content));
+        } else {
+            messages.addFirst(Msg.system(catalog.toString()));
+        }
+        return new ChatRequest(messages, request.getTools(), request.getOptions());
+    }
+}

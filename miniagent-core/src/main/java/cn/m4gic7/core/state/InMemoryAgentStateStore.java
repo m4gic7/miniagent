@@ -17,6 +17,7 @@ public final class InMemoryAgentStateStore implements AgentStateStore {
         if (history == null) {
             return Optional.empty();
         }
+        // 使用新的状态对象承接本轮修改，原快照在显式保存之前保持不变。
         AgentState state = new AgentState(userId, sessionId);
         history.forEach(state::addMessage);
         return Optional.of(state);

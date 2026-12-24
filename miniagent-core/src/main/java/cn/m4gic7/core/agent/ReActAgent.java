@@ -74,6 +74,7 @@ public final class ReActAgent implements Agent {
      */
     @Override
     public Mono<Msg> call(Msg input, RuntimeContext context) {
+        // 普通调用从同一事件流取最终结果，不维护另一套推理循环。
         return streamEvents(input, context)
                 .filter(event -> event.getType() == AgentEventType.AGENT_RESULT)
                 .map(AgentEvent::getResult)
@@ -84,6 +85,7 @@ public final class ReActAgent implements Agent {
     @Override
     public Flux<AgentEvent> streamEvents(Msg input, RuntimeContext context) {
         return Flux.create(sink -> {
+            // 每次订阅生成独立执行 ID；它只关联本次事件，不作为会话存储键。
             String runId = UUID.randomUUID().toString();
             long start = System.nanoTime();
             if (sink.isCancelled()) return;
@@ -114,6 +116,7 @@ public final class ReActAgent implements Agent {
         }
         AgentState state = context.loadOrCreateState(stateStore);
         state.addMessage(input);
+        // 一次调用复用同一份工具定义快照；包括 load_skill 在内的工具需在调用前注册。
         var schemas = toolkit.getSchemas();
 
         for (int remaining = maxIterations; remaining > 0; remaining--) {
@@ -137,6 +140,7 @@ public final class ReActAgent implements Agent {
                 if (reply.getTextContent().isBlank() || "tool_calls".equals(response.getFinishReason())) {
                     throw new IllegalStateException("模型未返回完整的回答或工具请求");
                 }
+                // 只有收到完整最终答复才提交工作副本，避免保存失配的工具请求和结果。
                 stateStore.save(state);
                 return reply;
             }
@@ -157,6 +161,7 @@ public final class ReActAgent implements Agent {
     }
 
     private List<Msg> modelInput(AgentState state) {
+        // 系统提示只在组装模型输入时放到最前面，不进入会话历史。
         List<Msg> history = state.getContext();
         if (systemMessage == null) return history;
         List<Msg> messages = new ArrayList<>(history.size() + 1);
@@ -185,6 +190,7 @@ public final class ReActAgent implements Agent {
             checkCancelled(cancelled);
             eventConsumer.accept(AgentEvent.toolCallEnd(
                     runId, iteration, call.getCallId(), call.getName(), elapsedSince(start), result.isError()));
+            // 工具结果按调用顺序入历史，供下一次模型推理使用。
             state.addMessage(Msg.tool(result));
         }
     }
@@ -194,6 +200,7 @@ public final class ReActAgent implements Agent {
         for (Middleware middleware : middlewares) {
             request = Objects.requireNonNull(middleware.beforeModel(request, context), "beforeModel result");
         }
+        // 反向包装，让先注册的中间件位于最外层、最先拿到调用。
         ModelHandler handler = model::chat;
         for (int i = middlewares.size() - 1; i >= 0; i--) {
             Middleware middleware = middlewares.get(i);
@@ -209,6 +216,7 @@ public final class ReActAgent implements Agent {
 
     private ToolResultBlock callTool(ToolUseBlock call, RuntimeContext context)
             throws InterruptedException {
+        // 工具调用沿用同样的包装顺序，最终由 Toolkit 分发。
         ToolHandler handler = toolkit::execute;
         for (int i = middlewares.size() - 1; i >= 0; i--) {
             Middleware middleware = middlewares.get(i);

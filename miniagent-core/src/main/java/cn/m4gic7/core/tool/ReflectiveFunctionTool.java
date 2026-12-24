@@ -54,6 +54,7 @@ final class ReflectiveFunctionTool implements Tool<Object> {
         for (int i = 0; i < arguments.length; i++) {
             Parameter argument = arguments[i];
             ToolParam param = argument.getAnnotation(ToolParam.class);
+            // ToolContext 不进入 schema：身份由应用提供，不接受模型声明的身份。
             if (argument.getType() == ToolContext.class) {
                 if (param != null || hasContext) {
                     throw new IllegalArgumentException(name + " 只能声明一个不带 @ToolParam 的 ToolContext");
@@ -105,6 +106,7 @@ final class ReflectiveFunctionTool implements Tool<Object> {
             }
             args[i] = MAPPER.convertValue(value, types[i]);
         }
+        // 所有已声明字段都已检查；多出来的字段说明模型传了不受支持的参数。
         if (supplied != input.size()) {
             throw new IllegalArgumentException("存在未声明的工具参数");
         }
