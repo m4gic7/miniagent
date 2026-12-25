@@ -10,8 +10,11 @@ import lombok.ToString;
 /** 一条对话消息。role 是模型看到的角色，name 用于区分同一角色下的不同发送者。 */
 @Data
 public final class Msg {
+    /** 消息来源角色，决定允许包含的内容块类型。 */
     private final MsgRole role;
+    /** 发送者名称，工具结果消息使用对应工具的注册名。 */
     private final String name;
+    /** 按原始顺序保存的只读内容块列表，可包含文本、工具请求或工具结果。 */
     @ToString.Exclude
     private final List<ContentBlock> content;
 

@@ -42,17 +42,17 @@ description: 根据变更记录生成发布说明
 按版本和变更类型组织发布说明，区分新增、修复和不兼容变更。
 ```
 
-用同一个技能目录向工具集注册加载工具，并将目录作为中间件接入 Agent：
+用 `SkillLoader` 读取目录。将同一份 `SkillCatalog` 快照交给 `SkillTools` 注册工具，再由 `SkillMiddleware` 向模型展示可用技能。
 
 ```java
-SkillCatalog skills = SkillCatalog.fromDirectory(Path.of("skills"));
+SkillCatalog skills = SkillLoader.load(Path.of("skills"));
 Toolkit toolkit = new Toolkit();
-skills.registerTools(toolkit);
+new SkillTools(skills).registerTo(toolkit);
 
 ReActAgent agent = ReActAgent.builder()
         .model(model)
         .toolkit(toolkit)
-        .middleware(skills)
+        .middleware(new SkillMiddleware(skills))
         .build();
 ```
 

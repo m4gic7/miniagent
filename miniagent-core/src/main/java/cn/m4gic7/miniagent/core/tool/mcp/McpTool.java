@@ -10,8 +10,11 @@ import java.util.stream.Collectors;
 
 /** Adapts one MCP tool without sending application identity to the server. */
 final class McpTool implements Tool<Object> {
+    /** 与其他工具共享的同步 MCP 客户端，由所属连接管理其生命周期。 */
     private final McpSyncClient client;
+    /** 服务端声明的工具原名，调用时不含本地注册前缀。 */
     private final String remoteName;
+    /** 展示给模型的工具定义，名称包含注册时配置的前缀。 */
     private final ToolSchema schema;
 
     McpTool(McpSyncClient client, String prefix, McpSchema.Tool tool) {

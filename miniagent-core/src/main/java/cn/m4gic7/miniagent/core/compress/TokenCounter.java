@@ -47,6 +47,7 @@ public interface TokenCounter {
 
 /** 文本沿用每三个 UTF-8 字节约一个 Token 的估算；额外计入消息和工具的协议开销。 */
 final class EstimatedTokenCounter implements TokenCounter.Additive {
+    /** 将工具定义和调用参数序列化为 JSON，用于估算 Token 数。 */
     private static final ObjectMapper JSON = new ObjectMapper();
 
     @Override

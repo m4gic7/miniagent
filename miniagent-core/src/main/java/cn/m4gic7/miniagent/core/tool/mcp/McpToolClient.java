@@ -16,6 +16,7 @@ import java.util.Set;
 
 /** 由应用持有的 MCP 连接。注册和调用是同步操作。 */
 public final class McpToolClient implements AutoCloseable {
+    /** 已完成握手的同步 MCP 客户端，负责发现工具、执行调用和关闭连接。 */
     private final McpSyncClient client;
 
     private McpToolClient(McpSyncClient client) {

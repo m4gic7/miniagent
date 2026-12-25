@@ -7,8 +7,11 @@ import java.util.Objects;
 
 /** 模型请求调用工具。callId 标识本次调用，同名工具也可以在一轮内调用多次。 */
 public final class ToolUseBlock implements ContentBlock {
+    /** 模型分配的调用编号，工具结果通过此编号与请求配对。 */
     private final String callId;
+    /** 模型请求调用的工具注册名。 */
     private final String name;
+    /** 模型提供的参数名与参数值映射，保留显式传入的 null 值。 */
     private final Map<String, Object> input;
 
     public ToolUseBlock(String callId, String name, Map<String, Object> input) {

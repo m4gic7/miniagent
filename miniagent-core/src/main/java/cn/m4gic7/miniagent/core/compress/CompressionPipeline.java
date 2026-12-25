@@ -114,8 +114,11 @@ public final class CompressionPipeline {
 
     /** 仅在一次请求内复用固定开销，不把用户消息保存在共享管道上。 */
     final class RequestBudget {
+        /** 压缩前的请求，重建候选请求时沿用其中的工具定义和生成参数。 */
         private final ChatRequest request;
+        /** 保留到最后一条系统消息为止的前缀，没有系统消息时为空。 */
         private final List<Msg> prefix;
+        /** 从最近一条用户消息开始的当前轮次，压缩时完整保留。 */
         private final List<Msg> tail;
         /** 系统提示、当前轮消息和工具定义的合计，仅用于可累加的计数器。 */
         private final int fixedTokens;
@@ -170,11 +173,17 @@ public final class CompressionPipeline {
     }
 
     public static final class Builder {
+        /** 模型输入与输出共享的上下文窗口大小，单位为 Token。 */
         private int window;
+        /** 为回复预留的 Token 数，计算预算时与生成上限取较大值。 */
         private int reserved;
+        /** 触发压缩的窗口占比，默认达到 85% 时开始压缩。 */
         private double trigger = 0.85;
+        /** 压缩后的目标窗口占比，默认降至 50% 时停止后续策略。 */
         private double target = 0.50;
+        /** 估算请求及候选历史 Token 数的计数器。 */
         private TokenCounter counter = TokenCounter.estimated();
+        /** 按注册顺序尝试的压缩策略，达到目标后跳过剩余策略。 */
         private final List<ContextCompressor> stages = new ArrayList<>();
 
         private Builder() {}

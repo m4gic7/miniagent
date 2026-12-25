@@ -3,6 +3,7 @@ package cn.m4gic7.miniagent.core.message;
 import java.util.Objects;
 
 public final class TextBlock implements ContentBlock {
+    /** 该内容块承载的消息正文。 */
     private final String text;
 
     public TextBlock(String text) {

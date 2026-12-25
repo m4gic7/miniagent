@@ -21,7 +21,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class OpenAiChatModelTest {
+    /** 解析测试请求体以校验发送给模型的 JSON 字段。 */
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** 模拟模型接口的本地 HTTP 服务，每个用例结束后关闭。 */
     private HttpServer server;
 
     @AfterEach

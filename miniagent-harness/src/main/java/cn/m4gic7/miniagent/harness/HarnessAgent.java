@@ -8,6 +8,9 @@ import cn.m4gic7.miniagent.core.event.AgentEvent;
 import cn.m4gic7.miniagent.core.message.Msg;
 import cn.m4gic7.miniagent.core.model.ChatModel;
 import cn.m4gic7.miniagent.core.skill.SkillCatalog;
+import cn.m4gic7.miniagent.core.skill.SkillLoader;
+import cn.m4gic7.miniagent.core.skill.SkillMiddleware;
+import cn.m4gic7.miniagent.core.skill.SkillTools;
 import cn.m4gic7.miniagent.core.tool.Toolkit;
 import cn.m4gic7.miniagent.core.tool.mcp.McpToolClient;
 import java.io.IOException;
@@ -22,8 +25,11 @@ import reactor.core.publisher.Mono;
 
 /** 装配可信工作区的技能和 MCP 工具；推理仍由 Core 执行。 */
 public final class HarnessAgent implements Agent, AutoCloseable {
+    /** 执行模型推理、工具调用和会话管理的核心 Agent。 */
     private final ReActAgent reactAgent;
+    /** 本实例启动的 MCP 连接，关闭 Harness 时统一释放。 */
     private final List<McpToolClient> clients;
+    /** 关闭标记，供其他线程在订阅时检查实例是否仍可用。 */
     private volatile boolean closed;
 
     private HarnessAgent(ReActAgent reactAgent, List<McpToolClient> clients) {
@@ -69,12 +75,31 @@ public final class HarnessAgent implements Agent, AutoCloseable {
     }
 
     public static final class Builder {
-        private record Server(String prefix, String command, List<String> args) {}
+        private static final class Server {
+            /** 注册工具时添加的名称前缀，调用远端工具时仍使用原名。 */
+            private final String prefix;
+            /** 启动本地 MCP 服务的可执行文件名或路径。 */
+            private final String command;
+            /** 按原顺序传给服务进程的命令行参数，不含命令本身。 */
+            private final List<String> args;
+
+            private Server(String prefix, String command, List<String> args) {
+                this.prefix = prefix;
+                this.command = command;
+                this.args = args;
+            }
+        }
+        /** 待启动的 MCP 服务配置，构建时按添加顺序连接。 */
         private final List<Server> servers = new ArrayList<>();
+        /** 交给核心 Agent 执行推理的模型。 */
         private ChatModel model;
+        /** 可信工作区根目录，构建时从其 skills 子目录发现技能。 */
         private Path workspace;
+        /** 每次推理使用的系统指令，未设置时不额外添加指令。 */
         private String systemPrompt;
+        /** 传给核心 Agent 的自定义压缩管道，未指定时由核心选择默认管道。 */
         private CompressionPipeline compression;
+        /** 是否显式关闭上下文压缩和本地输入预算检查。 */
         private boolean compressionDisabled;
 
         private Builder() {}
@@ -131,16 +156,16 @@ public final class HarnessAgent implements Agent, AutoCloseable {
                 if (!Files.isDirectory(skills, LinkOption.NOFOLLOW_LINKS)) {
                     throw new IOException("skills 必须是工作区中的真实目录：" + skills);
                 }
-                SkillCatalog catalog = SkillCatalog.fromDirectory(skills);
-                catalog.registerTools(toolkit);
-                agent.middleware(catalog);
+                SkillCatalog catalog = SkillLoader.load(skills);
+                new SkillTools(catalog).registerTo(toolkit);
+                agent.middleware(new SkillMiddleware(catalog));
             }
             List<McpToolClient> clients = new ArrayList<>();
             try {
                 for (Server server : servers) {
-                    var client = McpToolClient.connectStdio(server.command(), server.args().toArray(String[]::new));
+                    var client = McpToolClient.connectStdio(server.command, server.args.toArray(String[]::new));
                     clients.add(client);
-                    client.registerTools(toolkit, server.prefix());
+                    client.registerTools(toolkit, server.prefix);
                 }
                 return new HarnessAgent(agent.build(), clients);
             } catch (RuntimeException failure) {

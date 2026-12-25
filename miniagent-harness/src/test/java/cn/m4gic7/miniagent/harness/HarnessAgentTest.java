@@ -25,7 +25,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class HarnessAgentTest {
-    @TempDir Path workspace;
+    /** JUnit 为每个用例创建的临时工作区，用于隔离技能文件和参考资料。 */
+    @TempDir
+    Path workspace;
 
     /** 同一构建器依次使用模型窗口、关闭压缩、覆盖窗口；每次构建独立生效。 */
     @Test

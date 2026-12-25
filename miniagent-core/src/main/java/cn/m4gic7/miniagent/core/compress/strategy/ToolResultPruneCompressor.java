@@ -11,6 +11,7 @@ import java.util.List;
 
 /** 仅省略旧轮次中的长工具输出，保留编号、名称和错误标记。 */
 public final class ToolResultPruneCompressor implements ContextCompressor {
+    /** 替换旧工具输出的占位文本，保留工具请求和结果的配对关系。 */
     private static final String OMITTED = "[旧工具输出已省略]";
 
     @Override

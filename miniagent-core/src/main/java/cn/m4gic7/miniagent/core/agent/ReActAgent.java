@@ -256,9 +256,12 @@ public final class ReActAgent implements Agent {
         private GenerateOptions options = GenerateOptions.DEFAULT;
         /** 每轮对话最多调用模型十次，可调整为任意正整数。 */
         private int maxIterations = 10;
+        /** 按注册顺序保存的中间件，构建 Agent 时复制为只读列表。 */
         private final List<Middleware> middlewares = new ArrayList<>();
 
+        /** 可选的自定义压缩管道，未配置且未禁用时按模型窗口生成默认管道。 */
         private CompressionPipeline compression;
+        /** 是否显式关闭上下文压缩及本地输入预算检查。 */
         private boolean compressionDisabled;
 
         private Builder() {}

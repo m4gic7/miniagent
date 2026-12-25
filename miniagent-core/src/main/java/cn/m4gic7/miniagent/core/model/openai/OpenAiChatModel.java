@@ -101,6 +101,7 @@ public final class OpenAiChatModel implements ChatModel {
         private String apiKey;
         /** 必填，例如 deepseek-flash。 */
         private String model;
+        /** 模型上下文窗口大小，单位为 Token，0 表示未声明。 */
         private int contextWindowSize;
         /** 默认每次推理最多等待两分钟。 */
         private Duration timeout = Duration.ofMinutes(2);
